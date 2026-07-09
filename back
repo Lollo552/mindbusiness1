@@ -1,0 +1,439 @@
+import React, { useState, useEffect } from "react";
+
+// ── MindBusiness · News Intelligence Agent ──────────────────────────────
+// Agent 1 del sistema MindBusiness: Claude cerca sul web e seleziona/ordina
+// le news più rilevanti e virali per la pagina (business / finanza / mindset).
+
+const C = {
+  ink: "#16150F",
+  paper: "#EFE9DC",
+  card: "#F7F3EA",
+  green: "#1C4034",
+  greenSoft: "#2C5A49",
+  gold: "#B08432",
+  goldSoft: "#E9DCBF",
+  muted: "#6E6656",
+  line: "#D8CFBC",
+  danger: "#8A3B2E",
+};
+
+const CATS = [
+  "Business", "Finanza personale", "Investimenti", "AI",
+  "Marketing", "Mindset", "Produttività", "Startup", "Economia",
+];
+
+const serif = "'Fraunces', Georgia, serif";
+const sans = "'Archivo', system-ui, sans-serif";
+
+export default function App() {
+  const [selected, setSelected] = useState(["Business", "Finanza personale", "AI", "Mindset"]);
+  const [focus, setFocus] = useState("");
+  const [count, setCount] = useState(6);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [news, setNews] = useState([]);
+  const [copied, setCopied] = useState("");
+
+  useEffect(() => {
+    const l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.href =
+      "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Archivo:wght@400;500;600;700&display=swap";
+    document.head.appendChild(l);
+    return () => { try { document.head.removeChild(l); } catch (e) {} };
+  }, []);
+
+  const today = new Date();
+  const dateStr = today.toLocaleDateString("it-IT", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+  });
+
+  const toggle = (c) =>
+    setSelected((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]));
+
+  function safeParse(text) {
+    let clean = text.replace(/```json/gi, "").replace(/```/g, "").trim();
+    const start = clean.indexOf("[");
+    if (start !== -1) clean = clean.slice(start);
+    try { return JSON.parse(clean); } catch (e) {}
+    // Recupero oggetti completi anche se il JSON è troncato
+    const items = [];
+    let depth = 0, inStr = false, esc = false, objStart = -1;
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (esc) { esc = false; continue; }
+      if (ch === "\\") { esc = true; continue; }
+      if (ch === '"') { inStr = !inStr; continue; }
+      if (inStr) continue;
+      if (ch === "{") { if (depth === 0) objStart = i; depth++; }
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0 && objStart !== -1) {
+          try { items.push(JSON.parse(clean.slice(objStart, i + 1))); } catch (e) {}
+          objStart = -1;
+        }
+      }
+    }
+    return items;
+  }
+
+  async function research() {
+    setLoading(true); setError(""); setNews([]);
+    const cats = selected.length ? selected.join(", ") : "business, finanza, mindset";
+    const focusLine = focus.trim() ? ` Dai priorità a questo tema specifico: "${focus.trim()}".` : "";
+
+    const prompt = `Oggi è ${dateStr}. Sei un Senior AI News Intelligence Analyst per il brand "MindBusiness", una pagina Instagram/TikTok italiana su business, finanza personale, mindset e produttività, per un pubblico italiano di 18-40 anni.
+
+Usa la ricerca web per trovare le notizie, i trend e i dati PIÙ RECENTI (ideale ultime 24-72 ore) e con maggiore potenziale VIRALE su questi ambiti: ${cats}.${focusLine}
+
+Priorità: alta viralità, novità, dati sorprendenti, curiosità, opinioni contrastanti, forte potenziale di engagement, storie che si prestano bene a Reel e caroselli.
+Scarta: fake news, notizie non verificate, contenuti vecchi, duplicati, clickbait vuoto.
+
+Restituisci ESATTAMENTE le ${count} migliori notizie, ordinate per viralità decrescente.
+
+IMPORTANTISSIMO: rispondi SOLO con un array JSON valido. Nessun testo prima o dopo, nessuna spiegazione, nessun backtick markdown. Ogni oggetto deve avere ESATTAMENTE questi campi:
+{
+ "titolo": "string",
+ "riassunto": "string (2-3 frasi)",
+ "fonte": "string",
+ "link": "string (URL reale della fonte)",
+ "data": "string",
+ "perche_interessante": "string (1-2 frasi)",
+ "target": "string",
+ "viralita": number (1-10),
+ "emozione": "string",
+ "hook": ["3 hook pronti all'uso"],
+ "keyword_seo": ["4-6 keyword"],
+ "trend_correlati": ["2-4 trend"],
+ "idee_contenuto": ["3 idee concrete es. Reel: ..., Carosello: ..., Thread: ..."]
+}`;
+
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6",
+          max_tokens: 8000,
+          messages: [{ role: "user", content: prompt }],
+          tools: [{ type: "web_search_20250305", name: "web_search" }],
+        }),
+      });
+      const data = await res.json();
+      if (data.error) {
+        const m = data.error.message || data.error.type || "Errore API";
+        throw new Error(`API: ${m}`);
+      }
+      const blocks = Array.isArray(data.content) ? data.content : [];
+      const text = blocks
+        .filter((b) => b && b.type === "text" && typeof b.text === "string")
+        .map((b) => b.text)
+        .join("\n");
+      if (!text.trim()) {
+        const sr = data.stop_reason ? ` (stop: ${data.stop_reason})` : "";
+        throw new Error(`Risposta senza testo dal modello${sr}. Riprova, magari con meno news.`);
+      }
+      const parsed = safeParse(text);
+      if (!parsed || !parsed.length) throw new Error("Nessuna news estratta dalla risposta. Riprova.");
+      parsed.sort((a, b) => (b.viralita || 0) - (a.viralita || 0));
+      setNews(parsed);
+    } catch (e) {
+      setError(e.message || "Qualcosa è andato storto. Riprova.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function formatItem(n, i) {
+    const arr = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+    return [
+      `#${i + 1} — ${n.titolo}`,
+      `Viralità: ${n.viralita}/10 · Emozione: ${n.emozione || "-"}`,
+      `Fonte: ${n.fonte || "-"} (${n.data || "-"})`,
+      n.link ? `Link: ${n.link}` : "",
+      ``,
+      `Riassunto: ${n.riassunto || ""}`,
+      `Perché interessa: ${n.perche_interessante || ""}`,
+      `Target: ${n.target || ""}`,
+      ``,
+      `Hook:\n- ${arr(n.hook).join("\n- ")}`,
+      `Keyword SEO: ${arr(n.keyword_seo).join(", ")}`,
+      `Trend correlati: ${arr(n.trend_correlati).join(", ")}`,
+      `Idee di contenuto:\n- ${arr(n.idee_contenuto).join("\n- ")}`,
+    ].filter(Boolean).join("\n");
+  }
+
+  function copyOne(n, i) {
+    navigator.clipboard.writeText(formatItem(n, i));
+    setCopied(String(i)); setTimeout(() => setCopied(""), 1400);
+  }
+  function copyAll() {
+    navigator.clipboard.writeText(news.map((n, i) => formatItem(n, i)).join("\n\n———\n\n"));
+    setCopied("all"); setTimeout(() => setCopied(""), 1400);
+  }
+
+  return (
+    <div style={{ minHeight: "100vh", background: C.paper, fontFamily: sans, color: C.ink }}>
+      <div style={{ maxWidth: 920, margin: "0 auto", padding: "28px 20px 64px" }}>
+
+        {/* Masthead */}
+        <header style={{ borderBottom: `2px solid ${C.ink}`, paddingBottom: 14, marginBottom: 6 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+            <div style={{ fontFamily: sans, fontSize: 11, letterSpacing: 3, textTransform: "uppercase", color: C.green, fontWeight: 700 }}>
+              MindBusiness · Agent 01
+            </div>
+            <div style={{ fontFamily: sans, fontSize: 11, letterSpacing: 1, color: C.muted, textTransform: "capitalize" }}>
+              {dateStr}
+            </div>
+          </div>
+          <h1 style={{ fontFamily: serif, fontWeight: 600, fontSize: 40, lineHeight: 1.02, margin: "10px 0 4px", letterSpacing: "-0.5px" }}>
+            News Intelligence
+          </h1>
+          <p style={{ fontFamily: serif, fontStyle: "italic", fontSize: 16, color: C.muted, margin: 0 }}>
+            Claude cerca sul web e seleziona le notizie con più potenziale virale per la tua pagina.
+          </p>
+        </header>
+
+        {/* Console */}
+        <section style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 4, padding: 18, marginTop: 20 }}>
+          <label style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: C.muted, fontWeight: 700 }}>
+            Ambiti da monitorare
+          </label>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+            {CATS.map((c) => {
+              const on = selected.includes(c);
+              return (
+                <button key={c} onClick={() => toggle(c)} style={{
+                  fontFamily: sans, fontSize: 13, fontWeight: 500, cursor: "pointer",
+                  padding: "6px 12px", borderRadius: 999,
+                  border: `1px solid ${on ? C.green : C.line}`,
+                  background: on ? C.green : "transparent",
+                  color: on ? C.card : C.ink, transition: "all .15s",
+                }}>{c}</button>
+              );
+            })}
+          </div>
+
+          <div style={{ display: "flex", gap: 12, marginTop: 16, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <div style={{ flex: "1 1 320px" }}>
+              <label style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: C.muted, fontWeight: 700 }}>
+                Focus opzionale
+              </label>
+              <input
+                value={focus}
+                onChange={(e) => setFocus(e.target.value)}
+                placeholder="es. tassi BCE, AI e lavoro, nuove tasse..."
+                style={{
+                  width: "100%", marginTop: 8, boxSizing: "border-box",
+                  fontFamily: sans, fontSize: 14, padding: "9px 12px",
+                  border: `1px solid ${C.line}`, borderRadius: 4, background: "#fff", color: C.ink, outline: "none",
+                }}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: C.muted, fontWeight: 700 }}>
+                Quante
+              </label>
+              <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                {[4, 6, 8].map((n) => (
+                  <button key={n} onClick={() => setCount(n)} style={{
+                    fontFamily: sans, fontWeight: 700, fontSize: 14, cursor: "pointer",
+                    width: 40, height: 38, borderRadius: 4,
+                    border: `1px solid ${count === n ? C.green : C.line}`,
+                    background: count === n ? C.green : "#fff",
+                    color: count === n ? C.card : C.ink,
+                  }}>{n}</button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <button onClick={research} disabled={loading} style={{
+            marginTop: 18, width: "100%", cursor: loading ? "default" : "pointer",
+            fontFamily: sans, fontWeight: 700, fontSize: 15, letterSpacing: 0.3,
+            padding: "13px 16px", borderRadius: 4, border: "none",
+            background: loading ? C.greenSoft : C.ink, color: C.paper,
+            display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
+          }}>
+            {loading ? (
+              <>
+                <span style={{
+                  width: 15, height: 15, borderRadius: "50%",
+                  border: `2px solid ${C.goldSoft}`, borderTopColor: C.gold,
+                  display: "inline-block", animation: "spin 0.8s linear infinite",
+                }} />
+                Claude sta cercando sul web…
+              </>
+            ) : "Cerca le news di oggi"}
+          </button>
+        </section>
+
+        {error && (
+          <div style={{ marginTop: 18, padding: "12px 14px", border: `1px solid ${C.danger}`, borderRadius: 4, background: "#F6E7E2", color: C.danger, fontSize: 14 }}>
+            {error}
+          </div>
+        )}
+
+        {/* Results header */}
+        {news.length > 0 && (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "30px 0 4px" }}>
+            <div style={{ fontFamily: sans, fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: C.green, fontWeight: 700 }}>
+              {news.length} news · ordinate per viralità
+            </div>
+            <button onClick={copyAll} style={{ fontFamily: sans, fontSize: 12, fontWeight: 600, cursor: "pointer", padding: "6px 12px", border: `1px solid ${C.line}`, borderRadius: 4, background: "#fff", color: C.ink }}>
+              {copied === "all" ? "✓ Copiato" : "Copia tutto per Agent 2"}
+            </button>
+          </div>
+        )}
+
+        {/* Cards */}
+        {news.map((n, i) => (
+          <NewsCard key={i} n={n} i={i} onCopy={() => copyOne(n, i)} copied={copied === String(i)} />
+        ))}
+
+        <style>{`
+          @keyframes spin { to { transform: rotate(360deg); } }
+          input::placeholder { color: ${C.muted}; opacity: .7; }
+          @media (max-width: 560px){ h1{ font-size: 32px !important; } }
+        `}</style>
+      </div>
+    </div>
+  );
+}
+
+function NewsCard({ n, i, onCopy, copied }) {
+  const arr = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+  const v = Math.max(0, Math.min(10, Number(n.viralita) || 0));
+  return (
+    <article style={{
+      background: C.card, border: `1px solid ${C.line}`, borderRadius: 4,
+      padding: 22, marginTop: 16, position: "relative",
+    }}>
+      {/* Rank + virality gauge */}
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 16, marginBottom: 6 }}>
+        <div style={{ fontFamily: serif, fontWeight: 600, fontSize: 30, lineHeight: 1, color: C.gold, minWidth: 44 }}>
+          {String(i + 1).padStart(2, "0")}
+        </div>
+        <div style={{ flex: 1 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+            <div style={{ display: "flex", gap: 3 }}>
+              {Array.from({ length: 10 }).map((_, k) => (
+                <span key={k} style={{
+                  width: 7, height: 16, borderRadius: 1,
+                  background: k < v ? (v >= 8 ? C.gold : C.greenSoft) : C.goldSoft,
+                }} />
+              ))}
+            </div>
+            <span style={{ fontFamily: sans, fontSize: 12, fontWeight: 700, color: C.muted, letterSpacing: 1 }}>
+              VIRALITÀ {v}/10
+            </span>
+          </div>
+          <h2 style={{ fontFamily: serif, fontWeight: 600, fontSize: 23, lineHeight: 1.12, margin: "2px 0 0", letterSpacing: "-0.3px" }}>
+            {n.titolo}
+          </h2>
+        </div>
+      </div>
+
+      {/* Meta */}
+      <div style={{ fontFamily: sans, fontSize: 12, color: C.muted, margin: "4px 0 12px", paddingLeft: 60 }}>
+        {n.fonte}{n.data ? ` · ${n.data}` : ""}
+        {n.link && (
+          <>{"  ·  "}
+            <a href={n.link} target="_blank" rel="noreferrer" style={{ color: C.green, textDecoration: "underline", textUnderlineOffset: 2 }}>
+              apri fonte ↗
+            </a>
+          </>
+        )}
+      </div>
+
+      <div style={{ paddingLeft: 60 }}>
+        <p style={{ fontFamily: serif, fontSize: 16, lineHeight: 1.5, margin: "0 0 14px", color: C.ink }}>
+          {n.riassunto}
+        </p>
+
+        {n.perche_interessante && (
+          <Block label="Perché funziona" text={n.perche_interessante} accent />
+        )}
+
+        <div style={{ display: "flex", gap: 20, flexWrap: "wrap", margin: "12px 0" }}>
+          {n.target && <MetaPair label="Target" value={n.target} />}
+          {n.emozione && <MetaPair label="Emozione" value={n.emozione} />}
+        </div>
+
+        {arr(n.hook).length > 0 && (
+          <ListBlock label="Hook pronti" items={arr(n.hook)} />
+        )}
+        {arr(n.idee_contenuto).length > 0 && (
+          <ListBlock label="Idee di contenuto" items={arr(n.idee_contenuto)} />
+        )}
+
+        {arr(n.keyword_seo).length > 0 && (
+          <Chips label="Keyword SEO" items={arr(n.keyword_seo)} tone="green" />
+        )}
+        {arr(n.trend_correlati).length > 0 && (
+          <Chips label="Trend correlati" items={arr(n.trend_correlati)} tone="gold" />
+        )}
+
+        <button onClick={onCopy} style={{
+          marginTop: 16, fontFamily: sans, fontSize: 12, fontWeight: 600, cursor: "pointer",
+          padding: "7px 14px", border: `1px solid ${C.green}`, borderRadius: 4,
+          background: copied ? C.green : "transparent", color: copied ? C.card : C.green,
+        }}>
+          {copied ? "✓ Copiato" : "Copia per Content Agent"}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function Block({ label, text, accent }) {
+  return (
+    <div style={{
+      borderLeft: `3px solid ${accent ? C.gold : C.line}`,
+      paddingLeft: 12, margin: "10px 0",
+    }}>
+      <div style={{ fontFamily: sans, fontSize: 10, letterSpacing: 2, textTransform: "uppercase", color: C.muted, fontWeight: 700, marginBottom: 3 }}>{label}</div>
+      <div style={{ fontFamily: sans, fontSize: 14, lineHeight: 1.45, color: C.ink }}>{text}</div>
+    </div>
+  );
+}
+
+function MetaPair({ label, value }) {
+  return (
+    <div>
+      <div style={{ fontFamily: sans, fontSize: 10, letterSpacing: 2, textTransform: "uppercase", color: C.muted, fontWeight: 700 }}>{label}</div>
+      <div style={{ fontFamily: sans, fontSize: 14, color: C.ink }}>{value}</div>
+    </div>
+  );
+}
+
+function ListBlock({ label, items }) {
+  return (
+    <div style={{ margin: "12px 0" }}>
+      <div style={{ fontFamily: sans, fontSize: 10, letterSpacing: 2, textTransform: "uppercase", color: C.muted, fontWeight: 700, marginBottom: 6 }}>{label}</div>
+      <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none" }}>
+        {items.map((it, k) => (
+          <li key={k} style={{ display: "flex", gap: 8, fontFamily: sans, fontSize: 14, lineHeight: 1.4, marginBottom: 5, color: C.ink }}>
+            <span style={{ color: C.gold, fontWeight: 700 }}>—</span>
+            <span>{it}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Chips({ label, items, tone }) {
+  const bg = tone === "green" ? "#E4ECE7" : C.goldSoft;
+  const fg = tone === "green" ? C.green : "#7A5A18";
+  return (
+    <div style={{ margin: "12px 0" }}>
+      <div style={{ fontFamily: sans, fontSize: 10, letterSpacing: 2, textTransform: "uppercase", color: C.muted, fontWeight: 700, marginBottom: 6 }}>{label}</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {items.map((it, k) => (
+          <span key={k} style={{ fontFamily: sans, fontSize: 12, fontWeight: 500, padding: "4px 10px", borderRadius: 999, background: bg, color: fg }}>{it}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
