@@ -32,31 +32,7 @@ function buildPrompt({ categorie, focus, quante }) {
     : "";
   const n = Number(quante) || 6;
 
-  return `Oggi è ${oggi}. Sei un Senior AI News Intelligence Analyst per il brand "MindBusiness", una pagina Instagram/TikTok italiana su business, finanza personale, mindset e produttività, per un pubblico italiano di 18-40 anni.
-
-Usa la ricerca web per trovare le notizie, i trend e i dati PIÙ RECENTI (ideale ultime 24-72 ore) e con maggiore potenziale VIRALE su questi ambiti: ${cats}.${focusLine}
-
-Priorità: alta viralità, novità, dati sorprendenti, curiosità, opinioni contrastanti, forte potenziale di engagement, storie che si prestano bene a Reel e caroselli.
-Scarta: fake news, notizie non verificate, contenuti vecchi, duplicati, clickbait vuoto.
-
-Restituisci ESATTAMENTE le ${n} migliori notizie, ordinate per viralità decrescente.
-
-IMPORTANTISSIMO: rispondi SOLO con un array JSON valido. Nessun testo prima o dopo, nessuna spiegazione, nessun backtick markdown. Ogni oggetto deve avere ESATTAMENTE questi campi:
-{
- "titolo": "string",
- "riassunto": "string (2-3 frasi)",
- "fonte": "string",
- "link": "string (URL reale della fonte)",
- "data": "string",
- "perche_interessante": "string (1-2 frasi)",
- "target": "string",
- "viralita": number (1-10),
- "emozione": "string",
- "hook": ["3 hook pronti all'uso"],
- "keyword_seo": ["4-6 keyword"],
- "trend_correlati": ["2-4 trend"],
- "idee_contenuto": ["3 idee concrete es. Reel: ..., Carosello: ..., Thread: ..."]
-}`;
+  return `Oggi è ${oggi}. Sei un Senior AI News Intelligence Analyst per il brand "MindBusiness", una pagina Instagram/TikTok italiana su business, finanza personale, mindset e produttività, per un pubblico italiano di 18-40 anni.\n\nUsa la ricerca web per trovare le notizie, i trend e i dati PIÙ RECENTI (ideale ultime 24-72 ore) e con maggiore potenziale VIRALE su questi ambiti: ${cats}.${focusLine}\n\nPriorità: alta viralità, novità, dati sorprendenti, curiosità, opinioni contrastanti, forte potenziale di engagement, storie che si prestano bene a Reel e caroselli.\nScarta: fake news, notizie non verificate, contenuti vecchi, duplicati, clickbait vuoto.\n\nRestituisci ESATTAMENTE le ${n} migliori notizie, ordinate per viralità decrescente.\n\nIMPORTANTISSIMO: rispondi SOLO con un array JSON valido. Nessun testo prima o dopo, nessuna spiegazione, nessun backtick markdown. Ogni oggetto deve avere ESATTAMENTE questi campi:\n{\n "titolo": "string",\n "riassunto": "string (2-3 frasi)",\n "fonte": "string",\n "link": "string (URL reale della fonte)",\n "data": "string",\n "perche_interessante": "string (1-2 frasi)",\n "target": "string",\n "viralita": number (1-10),\n "emozione": "string",\n "hook": ["3 hook pronti all'uso"],\n "keyword_seo": ["4-6 keyword"],\n "trend_correlati": ["2-4 trend"],\n "idee_contenuto": ["3 idee concrete es. Reel: ..., Carosello: ..., Thread: ..."]\n}`;
 }
 
 // ── Parser JSON resiliente (recupera oggetti anche se la risposta è troncata) ──
