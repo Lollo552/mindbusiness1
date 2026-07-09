@@ -1,0 +1,17 @@
+{
+  "name": "mindbusiness-news-agent",
+  "version": "1.0.0",
+  "description": "Agent 1 · News Intelligence per MindBusiness — Anthropic API + web search",
+  "main": "server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "cors": "^2.8.5"
+  }
+}
